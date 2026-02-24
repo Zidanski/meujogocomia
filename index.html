@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/aubiojs"></script>
 </head>
 
 <body>
@@ -16,6 +17,11 @@
         <div id="ui-layer">
             <div id="score-container">
                 <div id="level-info" class="hidden">FASE <span id="current-level-val">1</span></div>
+                <div id="lives-container" class="hidden">
+                    <span class="life">❤️</span>
+                    <span class="life">❤️</span>
+                    <span class="life">❤️</span>
+                </div>
                 <span id="score-label">SCORE</span>
                 <span id="score-value">0</span>
             </div>
@@ -42,6 +48,7 @@
             <p>Combine cores e saltos para sobreviver</p>
             <div class="start-btns">
                 <button id="tutorial-btn" class="main-btn">TUTORIAL</button>
+                <button id="rhythm-mode-btn" class="main-btn">MODO RITMO 🎵</button>
                 <button id="free-play-btn" class="secondary-btn">MODO LIVRE</button>
             </div>
         </div>
@@ -55,6 +62,19 @@
                 <button class="level-btn locked" data-level="5">5</button>
             </div>
             <button id="back-to-main" class="secondary-btn">VOLTAR</button>
+        </div>
+        <div id="music-upload-screen" class="overlay hidden">
+            <h1>MODO RITMO</h1>
+            <p>Selecione uma música (.mp3, .wav) para gerar a fase</p>
+            <input type="file" id="music-upload" accept="audio/*" class="hidden">
+            <label for="music-upload" class="main-btn">ESCOLHER ARQUIVO</label>
+            <div id="processing-status" class="hidden">
+                <p>Analisando ondas sonoras...</p>
+                <div class="progress-bar-container">
+                    <div id="progress-fill"></div>
+                </div>
+            </div>
+            <button id="music-back-btn" class="secondary-btn">VOLTAR</button>
         </div>
         <div id="game-over-overlay" class="overlay hidden">
             <h1>FIM DE JOGO</h1>

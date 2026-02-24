@@ -10,6 +10,13 @@ const levelGrid = document.getElementById('level-grid');
 const backToMainBtn = document.getElementById('back-to-main');
 const levelInfo = document.getElementById('level-info');
 const currentLevelVal = document.getElementById('current-level-val');
+const livesContainer = document.getElementById('lives-container');
+const rhythmModeBtn = document.getElementById('rhythm-mode-btn');
+const musicUploadScreen = document.getElementById('music-upload-screen');
+const musicUploadInput = document.getElementById('music-upload');
+const processingStatus = document.getElementById('processing-status');
+const progressFill = document.getElementById('progress-fill');
+const musicBackBtn = document.getElementById('music-back-btn');
 const nextLevelBtn = document.getElementById('next-level-btn');
 const finalScore = document.getElementById('final-score');
 const restartBtn = document.getElementById('restart-btn');
@@ -47,9 +54,23 @@ let isGameOver = false;
 let score = 0;
 let gameSpeed = 5;
 let frameCount = 0;
-let gameMode = 'free'; // 'free' or 'tutorial'
+let gameMode = 'free'; // 'free', 'tutorial', or 'rhythm'
 let currentLevel = 1;
 let unlockedLevels = JSON.parse(localStorage.getItem('unlockedLevels')) || [1];
+
+// Rhythm Mode State
+let audioBuffer = null;
+let beatMap = []; // Timestamps of beats
+let songStartTime = 0;
+let lives = 3;
+let screenShake = 0;
+let lastBeatIndex = -1;
+
+let aubioInstance = null;
+async function getAubio() {
+    if (!aubioInstance) aubioInstance = await aubio();
+    return aubioInstance;
+}
 
 const LEVEL_CONFIGS = {
     1: { colors: ['Q'], spawnRate: 120, speed: 4 },
@@ -108,6 +129,17 @@ function initAudio() {
 function playMusic() {
     stopMusic();
     initAudio();
+
+    if (gameMode === 'rhythm' && audioBuffer) {
+        // Play uploaded music
+        oscillator = audioContext.createBufferSource();
+        oscillator.buffer = audioBuffer;
+        oscillator.connect(audioContext.destination);
+        oscillator.start(0);
+        songStartTime = audioContext.currentTime;
+        return;
+    }
+
     const track = tracks[currentTrackIndex];
     trackNameDisplay.textContent = `MÚSICA: ${track.name}`;
 
@@ -192,9 +224,108 @@ levelGrid.addEventListener('click', (e) => {
     gameMode = 'tutorial';
     levelSelectionScreen.classList.add('hidden');
     levelInfo.classList.remove('hidden');
+    livesContainer.classList.add('hidden');
     currentLevelVal.textContent = currentLevel;
     start();
 });
+
+rhythmModeBtn.addEventListener('click', () => {
+    startScreen.classList.add('hidden');
+    musicUploadScreen.classList.remove('hidden');
+});
+
+musicBackBtn.addEventListener('click', () => {
+    musicUploadScreen.classList.add('hidden');
+    startScreen.classList.remove('hidden');
+});
+
+musicUploadInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    processingStatus.classList.remove('hidden');
+    progressFill.style.width = '10%';
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+        initAudio();
+        const arrayBuffer = event.target.result;
+        progressFill.style.width = '30%';
+
+        try {
+            // Use promise-based decodeAudioData
+            const buffer = await new Promise((resolve, reject) => {
+                audioContext.decodeAudioData(arrayBuffer, resolve, reject);
+            });
+            audioBuffer = buffer;
+            progressFill.style.width = '60%';
+
+            await processMusic(buffer);
+
+            progressFill.style.width = '100%';
+            setTimeout(() => {
+                gameMode = 'rhythm';
+                levelInfo.classList.add('hidden');
+                livesContainer.classList.remove('hidden');
+                updateLivesDisplay();
+                start();
+            }, 500);
+        } catch (err) {
+            console.error("Erro ao processar áudio:", err);
+            alert("Erro ao carregar a música. Tente outro arquivo ou formato.");
+            processingStatus.classList.add('hidden');
+        }
+    };
+    reader.readAsArrayBuffer(file);
+});
+
+async function processMusic(buffer) {
+    const { Tempo } = await getAubio();
+    const tempo = new Tempo(1024, 512, buffer.sampleRate);
+    const channelData = buffer.getChannelData(0);
+    beatMap = [];
+
+    const CHUNK_SIZE = 512;
+    const BATCH_SIZE = 500; // Very small batches for zero UI hang
+    let i = 0;
+
+    return new Promise((resolve) => {
+        function processBatch() {
+            try {
+                const limit = Math.min(i + BATCH_SIZE * CHUNK_SIZE, channelData.length);
+
+                for (; i < limit; i += CHUNK_SIZE) {
+                    // subarray is much faster than slice as it doesn't copy data
+                    const chunk = channelData.subarray(i, i + CHUNK_SIZE);
+                    // Ensure chunk is full CHUNK_SIZE (last chunk might be shorter)
+                    if (chunk.length === CHUNK_SIZE && tempo.do(chunk)) {
+                        beatMap.push(i / buffer.sampleRate);
+                    }
+                }
+
+                const progress = (i / channelData.length) * 40 + 60;
+                progressFill.style.width = `${progress}%`;
+
+                if (i < channelData.length) {
+                    requestAnimationFrame(processBatch); // Use rAF for UI-synced batches
+                } else {
+                    resolve();
+                }
+            } catch (e) {
+                console.error("Erro no processamento de batida:", e);
+                resolve();
+            }
+        }
+        processBatch();
+    });
+}
+
+function updateLivesDisplay() {
+    const livesHtml = Array(3).fill(0).map((_, i) =>
+        `<span class="life ${i >= lives ? 'lost' : ''}">❤️</span>`
+    ).join('');
+    livesContainer.innerHTML = livesHtml;
+}
 
 nextLevelBtn.addEventListener('click', () => {
     currentLevel++;
@@ -232,8 +363,14 @@ function start() {
     isGameStarted = true;
     startScreen.classList.add('hidden');
     levelSelectionScreen.classList.add('hidden');
+    musicUploadScreen.classList.add('hidden');
     gameOverOverlay.classList.add('hidden');
     playMusic();
+
+    lives = 3;
+    screenShake = 0;
+    lastBeatIndex = -1;
+    processingStatus.classList.add('hidden');
 
     // Application of level config if tutorial
     if (gameMode === 'tutorial') {
@@ -251,6 +388,10 @@ function restart() {
     score = 0;
     gameSpeed = 5;
     obstacles = [];
+    lives = 3;
+    screenShake = 0;
+    lastBeatIndex = -1;
+    updateLivesDisplay();
     scoreValue.textContent = '0';
     gameOverOverlay.classList.add('hidden');
     playMusic();
@@ -477,7 +618,12 @@ function update() {
         obstacles[i].update();
 
         if (checkCollision(obstacles[i])) {
-            isGameOver = true;
+            if (gameMode === 'rhythm') {
+                takeDamage();
+                obstacles.splice(i, 1); // Remove obstacle on hit
+            } else {
+                isGameOver = true;
+            }
         }
 
         if (obstacles[i].x + obstacles[i].width < 0) {
@@ -486,10 +632,58 @@ function update() {
             scoreValue.textContent = score;
         }
     }
+
+    // Handle Rhythm Spawning
+    if (gameMode === 'rhythm' && beatMap.length > 0) {
+        const currentTime = audioContext.currentTime - songStartTime;
+
+        // Find if we just passed a beat
+        for (let i = lastBeatIndex + 1; i < beatMap.length; i++) {
+            if (currentTime >= beatMap[i]) {
+                obstacles.push(new Obstacle());
+                lastBeatIndex = i;
+                screenShake = 15; // Trigger shake
+                break;
+            }
+        }
+    }
+
+    if (screenShake > 0) screenShake *= 0.9; // Decay shake
+}
+
+function takeDamage() {
+    lives--;
+    updateLivesDisplay();
+    screenShake = 30;
+    playDamageSound();
+    if (lives <= 0) {
+        isGameOver = true;
+    }
+}
+
+function playDamageSound() {
+    if (!audioContext) return;
+    const osc = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(100, audioContext.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(40, audioContext.currentTime + 0.2);
+    gain.gain.setValueAtTime(0.1, audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+    osc.connect(gain);
+    gain.connect(audioContext.destination);
+    osc.start();
+    osc.stop(audioContext.currentTime + 0.2);
 }
 
 function draw() {
     ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+    ctx.save();
+    // Screen Shake
+    if (screenShake > 1) {
+        ctx.translate(Math.random() * screenShake - screenShake / 2, Math.random() * screenShake - screenShake / 2);
+    }
 
     // Draw Lanes
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
@@ -503,6 +697,8 @@ function draw() {
 
     obstacles.forEach(obs => obs.draw());
     drawPlayer();
+
+    ctx.restore();
 }
 
 function loop() {
