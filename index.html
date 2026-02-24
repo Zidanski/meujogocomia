@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jogo Legal - Infinity Runner</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div id="game-container">
+        <div id="ui-layer">
+            <div id="score-container">
+                <span id="score-label">SCORE</span>
+                <span id="score-value">0</span>
+            </div>
+            <div id="controls-hint">
+                <div class="hint-group">
+                    <span>CORES:</span>
+                    <span class="key">Q</span>
+                    <span class="key">W</span>
+                    <span class="key">E</span>
+                    <span class="key">R</span>
+                </div>
+                <div class="hint-group">
+                    <span>ALTURA:</span>
+                    <span class="key">↓ ROLL</span>
+                    <span class="key">← JUMP 1</span>
+                    <span class="key">→ JUMP 2</span>
+                    <span class="key">↑ SUPER</span>
+                </div>
+            </div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+        <div id="start-screen" class="overlay">
+            <h1 class="glitch-title">Red , Green , Blue...<br>And Yellow !</h1>
+            <p>Combine cores e saltos para sobreviver</p>
+            <button id="start-btn" class="main-btn">JOGAR</button>
+        </div>
+        <div id="game-over-overlay" class="overlay hidden">
+            <h1>FIM DE JOGO</h1>
+            <p>Score Final: <span id="final-score">0</span></p>
+            <div class="game-over-btns">
+                <button id="restart-btn" class="main-btn">RECOMEÇAR</button>
+                <button id="next-track-btn" class="secondary-btn">MUDAR MÚSICA 🎵</button>
+            </div>
+            <p id="current-track-name"></p>
+        </div>
+    </div>
+    <script src="game.js"></script>
+</body>
+
+</html>

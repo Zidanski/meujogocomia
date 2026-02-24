@@ -1,0 +1,438 @@
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreValue = document.getElementById('score-value');
+const gameOverOverlay = document.getElementById('game-over-overlay');
+const startScreen = document.getElementById('start-screen');
+const startBtn = document.getElementById('start-btn');
+const finalScore = document.getElementById('final-score');
+const restartBtn = document.getElementById('restart-btn');
+const nextTrackBtn = document.getElementById('next-track-btn');
+const trackNameDisplay = document.getElementById('current-track-name');
+
+// Configuration
+const COLORS = {
+    'Q': '#ff4d4d', // Red
+    'W': '#4dff88', // Green
+    'E': '#4d94ff', // Blue
+    'R': '#ffeb3b'  // Yellow
+};
+
+const HEIGHTS = {
+    'ARROWDOWN': 0,
+    'ARROWLEFT': 1,
+    'ARROWRIGHT': 2,
+    'ARROWUP': 3
+};
+
+const HEIGHT_ICONS = {
+    0: '↓',
+    1: '←',
+    2: '→',
+    3: '↑'
+};
+
+const LANE_COUNT = 4;
+let canvasWidth, canvasHeight, laneHeight;
+
+// Game State
+let isGameStarted = false;
+let isGameOver = false;
+let score = 0;
+let gameSpeed = 5;
+let frameCount = 0;
+
+const player = {
+    width: 60,
+    height: 100,
+    x: 180,
+    targetLane: 0,
+    currentY: 0,
+    velocityY: 0,
+    targetY: 0,
+    isRolling: false,
+    color: COLORS['Q'],
+    colorKey: 'Q',
+    lerpSpeed: 0.1,
+    particles: []
+};
+
+let obstacles = [];
+
+function resize() {
+    canvasWidth = window.innerWidth;
+    canvasHeight = window.innerHeight;
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
+    laneHeight = canvasHeight / LANE_COUNT;
+
+    // Position player initially
+    player.currentY = canvasHeight - laneHeight / 2;
+}
+
+// Music Management
+const tracks = [
+    { name: "Tron Legacy - Derezzed Style", freq: 110 },
+    { name: "Neon Nights - Synthwave", freq: 130 },
+    { name: "Grid Runner - Electro", freq: 90 },
+    { name: "Cyber Dash - High Tempo", freq: 150 }
+];
+let currentTrackIndex = 0;
+let audioContext = null;
+let oscillator = null;
+let musicInterval = null;
+
+function initAudio() {
+    if (!audioContext) {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+}
+
+function playMusic() {
+    stopMusic();
+    initAudio();
+    const track = tracks[currentTrackIndex];
+    trackNameDisplay.textContent = `MÚSICA: ${track.name}`;
+
+    oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+
+    oscillator.type = 'sawtooth';
+    oscillator.frequency.setValueAtTime(track.freq, audioContext.currentTime);
+
+    // Improved procedural sequence logic
+    let beat = 0;
+    musicInterval = setInterval(() => {
+        const time = audioContext.currentTime;
+        const noteFreq = track.freq * (beat % 4 === 0 ? 1 : (beat % 2 === 0 ? 1.2 : 0.8));
+
+        oscillator.frequency.cancelScheduledValues(time);
+        oscillator.frequency.setTargetAtTime(noteFreq, time, 0.05);
+
+        gainNode.gain.cancelScheduledValues(time);
+        gainNode.gain.setValueAtTime(0.04, time);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, time + 0.2);
+
+        beat++;
+    }, 250);
+
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    oscillator.start();
+}
+
+function stopMusic() {
+    if (oscillator) {
+        oscillator.stop();
+        oscillator = null;
+    }
+    if (musicInterval) {
+        clearInterval(musicInterval);
+        musicInterval = null;
+    }
+}
+
+function nextTrack() {
+    currentTrackIndex = (currentTrackIndex + 1) % tracks.length;
+    playMusic();
+}
+
+// Input Handling
+window.addEventListener('keydown', (e) => {
+    if (!isGameStarted || isGameOver) {
+        if (isGameOver && (e.code === 'Space' || e.code === 'Enter')) {
+            restart();
+        }
+        return;
+    }
+
+    const key = e.key.toUpperCase();
+
+    // Color Switching
+    if (COLORS[key]) {
+        player.color = COLORS[key];
+        player.colorKey = key;
+    }
+
+    // Movement Handling
+    if (HEIGHTS[key] !== undefined) {
+        player.targetLane = HEIGHTS[key];
+        player.isRolling = (key === 'ARROWDOWN');
+    }
+});
+
+startBtn.addEventListener('click', start);
+restartBtn.addEventListener('click', restart);
+nextTrackBtn.addEventListener('click', nextTrack);
+
+function start() {
+    isGameStarted = true;
+    startScreen.classList.add('hidden');
+    playMusic();
+    loop();
+}
+
+function restart() {
+    isGameOver = false;
+    score = 0;
+    gameSpeed = 5;
+    obstacles = [];
+    scoreValue.textContent = '0';
+    gameOverOverlay.classList.add('hidden');
+    playMusic();
+    loop();
+}
+
+class Obstacle {
+    constructor() {
+        this.width = 120; // Thicker walls
+        this.x = canvasWidth;
+        this.passageLane = Math.floor(Math.random() * LANE_COUNT);
+
+        const keys = Object.keys(COLORS);
+        this.colorKey = keys[Math.floor(Math.random() * keys.length)];
+        this.color = COLORS[this.colorKey];
+    }
+
+    update() {
+        this.x -= gameSpeed;
+    }
+
+    draw() {
+        ctx.save();
+        ctx.fillStyle = this.color;
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = this.color;
+
+        // Draw the "Wall" components (everything except the passage)
+        for (let i = 0; i < LANE_COUNT; i++) {
+            if (i !== this.passageLane) {
+                const y = canvasHeight - (i + 1) * laneHeight;
+                ctx.fillRect(this.x, y, this.width, laneHeight);
+
+                // Texture/border
+                ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+                ctx.strokeRect(this.x, y, this.width, laneHeight);
+            }
+        }
+
+        // Draw a light frame around the passage
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = this.color;
+        const passageY = canvasHeight - (this.passageLane + 1) * laneHeight;
+        ctx.strokeRect(this.x, passageY, this.width, laneHeight);
+
+        // Draw Guide Pose (Ghost figure)
+        ctx.save();
+        ctx.translate(this.x + this.width / 2, passageY + laneHeight / 2);
+        ctx.scale(0.5, 0.5); // Mini version
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = '#fff';
+        drawPose(this.passageLane, true);
+        ctx.restore();
+
+        ctx.restore();
+    }
+}
+
+function drawPose(lane, isGuide = false) {
+    if (lane === 0) { // Baixo: Bola
+        ctx.rotate(isGuide ? 0 : frameCount * 0.3);
+        ctx.beginPath();
+        ctx.arc(0, 0, 30, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = isGuide ? '#fff' : 'rgba(255,255,255,0.5)';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-20, 0);
+        ctx.lineTo(20, 0);
+        ctx.stroke();
+    } else if (lane === 1) { // Esquerda: Deslizando (Pose Slide)
+        const bodyLen = 50;
+        ctx.translate(-5, 10);
+        ctx.rotate(0.4); // Tilt back
+
+        ctx.beginPath(); // Head
+        ctx.arc(0, -bodyLen - 15, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(-12, -bodyLen, 24, bodyLen); // Torso
+
+        ctx.beginPath(); // Legs forward
+        ctx.moveTo(-5, 0); ctx.lineTo(-40, 5);
+        ctx.moveTo(5, 0); ctx.lineTo(-30, 15);
+        ctx.stroke();
+
+        ctx.beginPath(); // Arms up/back
+        ctx.moveTo(-10, -bodyLen + 10); ctx.lineTo(-30, -bodyLen - 10);
+        ctx.moveTo(10, -bodyLen + 10); ctx.lineTo(30, -bodyLen - 10);
+        ctx.stroke();
+    } else if (lane === 2) { // Direita: Correndo
+        const bodyLen = 45;
+        const legPhase = isGuide ? 0 : frameCount * 0.2;
+
+        ctx.beginPath(); // Head
+        ctx.arc(0, -bodyLen - 15, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(-12, -bodyLen, 24, bodyLen); // Torso
+
+        ctx.beginPath(); // Legs
+        ctx.moveTo(-6, 0); ctx.lineTo(-15 + Math.sin(legPhase) * 20, 30);
+        ctx.moveTo(6, 0); ctx.lineTo(15 - Math.sin(legPhase) * 20, 30);
+        ctx.stroke();
+
+        ctx.beginPath(); // Arms
+        ctx.moveTo(-12, -bodyLen + 10); ctx.lineTo(-25 - Math.sin(legPhase) * 10, -bodyLen + 30);
+        ctx.moveTo(12, -bodyLen + 10); ctx.lineTo(25 + Math.sin(legPhase) * 10, -bodyLen + 30);
+        ctx.stroke();
+    } else if (lane === 3) { // Cima: Superman
+        ctx.rotate(-Math.PI / 2); // Horizontal
+        const bodyLen = 50;
+
+        ctx.beginPath(); // Head
+        ctx.arc(0, -bodyLen - 15, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(-12, -bodyLen, 24, bodyLen); // Torso
+
+        ctx.beginPath(); // Arms forward
+        ctx.moveTo(-8, -bodyLen); ctx.lineTo(-8, -bodyLen - 45);
+        ctx.moveTo(8, -bodyLen); ctx.lineTo(8, -bodyLen - 45);
+        ctx.stroke();
+
+        ctx.beginPath(); // Legs back
+        ctx.moveTo(-6, 0); ctx.lineTo(-6, 30);
+        ctx.moveTo(6, 0); ctx.lineTo(6, 30);
+        ctx.stroke();
+    }
+}
+
+function drawPlayer() {
+    // Physics-like interpolation
+    const destY = canvasHeight - (player.targetLane + 1) * laneHeight + laneHeight / 2;
+    const diff = destY - player.currentY;
+
+    // Smooth thrust
+    player.velocityY = diff * player.lerpSpeed;
+    player.currentY += player.velocityY;
+
+    // Particles (JetPack smoke/fire)
+    if (Math.abs(player.velocityY) > 1 || player.targetLane > 0) {
+        if (frameCount % 2 === 0) {
+            player.particles.push({
+                x: player.x - 10,
+                y: player.currentY + 10,
+                vx: -Math.random() * 5 - 2,
+                vy: Math.random() * 4 - 2,
+                life: 1.0,
+                color: player.targetLane > 0 ? player.color : '#555'
+            });
+        }
+    }
+
+    // Update and draw particles
+    player.particles = player.particles.filter(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.05;
+        if (p.life <= 0) return false;
+
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = p.life;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4 * p.life, 0, Math.PI * 2);
+        ctx.fill();
+        return true;
+    });
+    ctx.globalAlpha = 1.0;
+
+    ctx.save();
+    ctx.translate(player.x, player.currentY);
+
+    ctx.shadowBlur = 30;
+    ctx.shadowColor = player.color;
+    ctx.fillStyle = player.color;
+    ctx.strokeStyle = player.color;
+    ctx.lineWidth = 5;
+
+    drawPose(player.targetLane);
+
+    ctx.restore();
+}
+
+function checkCollision(obs) {
+    const playerMargin = 15;
+    const playerLeft = player.x - 20;
+    const playerRight = player.x + 20;
+
+    // Check if player is NOT in the passage lane horizontally
+    if (playerRight > obs.x && playerLeft < obs.x + obs.width) {
+        // Check Color FIRST
+        if (player.colorKey !== obs.colorKey) {
+            return true; // Hit the wall due to wrong color
+        }
+
+        // Check HEIGHT (Exact passage lane)
+        if (player.targetLane !== obs.passageLane) {
+            return true; // Hit the ceiling or floor of the passage
+        }
+    }
+    return false;
+}
+
+function update() {
+    frameCount++;
+
+    if (frameCount % 100 === 0) {
+        obstacles.push(new Obstacle());
+        gameSpeed += 0.1; // Increase difficulty
+    }
+
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+        obstacles[i].update();
+
+        if (checkCollision(obstacles[i])) {
+            isGameOver = true;
+        }
+
+        if (obstacles[i].x + obstacles[i].width < 0) {
+            obstacles.splice(i, 1);
+            score++;
+            scoreValue.textContent = score;
+        }
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+    // Draw Lanes
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.lineWidth = 2;
+    for (let i = 1; i < LANE_COUNT; i++) {
+        ctx.beginPath();
+        ctx.moveTo(0, i * laneHeight);
+        ctx.lineTo(canvasWidth, i * laneHeight);
+        ctx.stroke();
+    }
+
+    obstacles.forEach(obs => obs.draw());
+    drawPlayer();
+}
+
+function loop() {
+    if (!isGameStarted) return;
+
+    if (isGameOver) {
+        finalScore.textContent = score;
+        gameOverOverlay.classList.remove('hidden');
+        stopMusic();
+        return;
+    }
+
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', resize);
+resize();
+loop();
