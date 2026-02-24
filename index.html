@@ -15,6 +15,7 @@
     <div id="game-container">
         <div id="ui-layer">
             <div id="score-container">
+                <div id="level-info" class="hidden">FASE <span id="current-level-val">1</span></div>
                 <span id="score-label">SCORE</span>
                 <span id="score-value">0</span>
             </div>
@@ -39,13 +40,28 @@
         <div id="start-screen" class="overlay">
             <h1 class="glitch-title">Red , Green , Blue...<br>And Yellow !</h1>
             <p>Combine cores e saltos para sobreviver</p>
-            <button id="start-btn" class="main-btn">JOGAR</button>
+            <div class="start-btns">
+                <button id="tutorial-btn" class="main-btn">TUTORIAL</button>
+                <button id="free-play-btn" class="secondary-btn">MODO LIVRE</button>
+            </div>
+        </div>
+        <div id="level-selection-screen" class="overlay hidden">
+            <h1>SELECIONE A FASE</h1>
+            <div id="level-grid">
+                <button class="level-btn" data-level="1">1</button>
+                <button class="level-btn locked" data-level="2">2</button>
+                <button class="level-btn locked" data-level="3">3</button>
+                <button class="level-btn locked" data-level="4">4</button>
+                <button class="level-btn locked" data-level="5">5</button>
+            </div>
+            <button id="back-to-main" class="secondary-btn">VOLTAR</button>
         </div>
         <div id="game-over-overlay" class="overlay hidden">
             <h1>FIM DE JOGO</h1>
             <p>Score Final: <span id="final-score">0</span></p>
             <div class="game-over-btns">
                 <button id="restart-btn" class="main-btn">RECOMEÇAR</button>
+                <button id="next-level-btn" class="main-btn hidden">PRÓXIMA FASE</button>
                 <button id="next-track-btn" class="secondary-btn">MUDAR MÚSICA 🎵</button>
             </div>
             <p id="current-track-name"></p>

@@ -3,7 +3,14 @@ const ctx = canvas.getContext('2d');
 const scoreValue = document.getElementById('score-value');
 const gameOverOverlay = document.getElementById('game-over-overlay');
 const startScreen = document.getElementById('start-screen');
-const startBtn = document.getElementById('start-btn');
+const tutorialBtn = document.getElementById('tutorial-btn');
+const freePlayBtn = document.getElementById('free-play-btn');
+const levelSelectionScreen = document.getElementById('level-selection-screen');
+const levelGrid = document.getElementById('level-grid');
+const backToMainBtn = document.getElementById('back-to-main');
+const levelInfo = document.getElementById('level-info');
+const currentLevelVal = document.getElementById('current-level-val');
+const nextLevelBtn = document.getElementById('next-level-btn');
 const finalScore = document.getElementById('final-score');
 const restartBtn = document.getElementById('restart-btn');
 const nextTrackBtn = document.getElementById('next-track-btn');
@@ -40,6 +47,17 @@ let isGameOver = false;
 let score = 0;
 let gameSpeed = 5;
 let frameCount = 0;
+let gameMode = 'free'; // 'free' or 'tutorial'
+let currentLevel = 1;
+let unlockedLevels = JSON.parse(localStorage.getItem('unlockedLevels')) || [1];
+
+const LEVEL_CONFIGS = {
+    1: { colors: ['Q'], spawnRate: 120, speed: 4 },
+    2: { colors: ['Q', 'E'], spawnRate: 110, speed: 4.5 },
+    3: { colors: ['Q', 'E', 'W'], spawnRate: 100, speed: 5 },
+    4: { colors: ['Q', 'E', 'W', 'R'], spawnRate: 90, speed: 5.5 },
+    5: { colors: ['Q', 'E', 'W', 'R'], spawnRate: 70, speed: 6.5 }
+};
 
 const player = {
     width: 60,
@@ -137,6 +155,53 @@ function nextTrack() {
 }
 
 // Input Handling
+function updateLevelGrid() {
+    const buttons = document.querySelectorAll('.level-btn');
+    buttons.forEach(btn => {
+        const lv = parseInt(btn.dataset.level);
+        if (unlockedLevels.includes(lv)) {
+            btn.classList.remove('locked');
+        } else {
+            btn.classList.add('locked');
+        }
+    });
+}
+
+tutorialBtn.addEventListener('click', () => {
+    startScreen.classList.add('hidden');
+    levelSelectionScreen.classList.remove('hidden');
+    updateLevelGrid();
+});
+
+freePlayBtn.addEventListener('click', () => {
+    gameMode = 'free';
+    levelInfo.classList.add('hidden');
+    start();
+});
+
+backToMainBtn.addEventListener('click', () => {
+    levelSelectionScreen.classList.add('hidden');
+    startScreen.classList.remove('hidden');
+});
+
+levelGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('.level-btn');
+    if (!btn || btn.classList.contains('locked')) return;
+
+    currentLevel = parseInt(btn.dataset.level);
+    gameMode = 'tutorial';
+    levelSelectionScreen.classList.add('hidden');
+    levelInfo.classList.remove('hidden');
+    currentLevelVal.textContent = currentLevel;
+    start();
+});
+
+nextLevelBtn.addEventListener('click', () => {
+    currentLevel++;
+    currentLevelVal.textContent = currentLevel;
+    restart();
+});
+
 window.addEventListener('keydown', (e) => {
     if (!isGameStarted || isGameOver) {
         if (isGameOver && (e.code === 'Space' || e.code === 'Enter')) {
@@ -160,14 +225,24 @@ window.addEventListener('keydown', (e) => {
     }
 });
 
-startBtn.addEventListener('click', start);
 restartBtn.addEventListener('click', restart);
 nextTrackBtn.addEventListener('click', nextTrack);
 
 function start() {
     isGameStarted = true;
     startScreen.classList.add('hidden');
+    levelSelectionScreen.classList.add('hidden');
+    gameOverOverlay.classList.add('hidden');
     playMusic();
+
+    // Application of level config if tutorial
+    if (gameMode === 'tutorial') {
+        const config = LEVEL_CONFIGS[currentLevel];
+        gameSpeed = config.speed;
+    } else {
+        gameSpeed = 5;
+    }
+
     loop();
 }
 
@@ -188,8 +263,13 @@ class Obstacle {
         this.x = canvasWidth;
         this.passageLane = Math.floor(Math.random() * LANE_COUNT);
 
-        const keys = Object.keys(COLORS);
-        this.colorKey = keys[Math.floor(Math.random() * keys.length)];
+        let availableColors = Object.keys(COLORS);
+        if (gameMode === 'tutorial') {
+            const config = LEVEL_CONFIGS[currentLevel];
+            availableColors = config.colors;
+        }
+
+        this.colorKey = availableColors[Math.floor(Math.random() * availableColors.length)];
         this.color = COLORS[this.colorKey];
     }
 
@@ -381,9 +461,16 @@ function checkCollision(obs) {
 function update() {
     frameCount++;
 
-    if (frameCount % 100 === 0) {
+    let spawnRate = 100;
+    if (gameMode === 'tutorial') {
+        spawnRate = LEVEL_CONFIGS[currentLevel].spawnRate;
+    }
+
+    if (frameCount % spawnRate === 0) {
         obstacles.push(new Obstacle());
-        gameSpeed += 0.1; // Increase difficulty
+        if (gameMode === 'free' && frameCount % 300 === 0) {
+            gameSpeed += 0.1; // Slower scaling for free play
+        }
     }
 
     for (let i = obstacles.length - 1; i >= 0; i--) {
@@ -425,6 +512,20 @@ function loop() {
         finalScore.textContent = score;
         gameOverOverlay.classList.remove('hidden');
         stopMusic();
+
+        // Level Unlock Logic
+        if (gameMode === 'tutorial' && score >= 15) {
+            if (currentLevel < 5) {
+                const nextLv = currentLevel + 1;
+                if (!unlockedLevels.includes(nextLv)) {
+                    unlockedLevels.push(nextLv);
+                    localStorage.setItem('unlockedLevels', JSON.stringify(unlockedLevels));
+                }
+                nextLevelBtn.classList.remove('hidden');
+            }
+        } else {
+            nextLevelBtn.classList.add('hidden');
+        }
         return;
     }
 
